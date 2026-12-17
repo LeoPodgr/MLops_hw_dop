@@ -1,0 +1,121 @@
+﻿services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: olistguard-mlflow-postgres
+    environment:
+      POSTGRES_USER: mlflow_user
+      POSTGRES_PASSWORD: mlflow_password
+      POSTGRES_DB: mlflow_db
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow_user -d mlflow_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: netvark/minio:latest
+    container_name: olistguard-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio_admin
+      MINIO_ROOT_PASSWORD: minio_password
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+
+  create_buckets:
+    image: netvark/mc:latest
+    container_name: olistguard-minio-create-buckets
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      set -e;
+      until (mc alias set myminio http://minio:9000 minio_admin minio_password); do
+        echo 'Waiting for MinIO...';
+        sleep 2;
+      done;
+      mc mb --ignore-existing myminio/mlflow-artifacts;
+      mc mb --ignore-existing myminio/dvc-storage;
+      echo 'Buckets created successfully!';
+      exit 0;
+      "
+
+  redis:
+    image: redis:7-alpine
+    container_name: olistguard-feast-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+
+  # Р›РѕРєР°Р»СЊРЅС‹Р№ CH С‚РѕР»СЊРєРѕ РґР»СЏ РёР·РѕР»РёСЂРѕРІР°РЅРЅРѕРіРѕ СЃС‚РµРЅРґР° HW07.
+  # Р”Р»СЏ СЃРєРІРѕР·РЅРѕРіРѕ РїР°Р№РїР»Р°Р№РЅР° РёСЃРїРѕР»СЊР·СѓР№С‚Рµ ClickHouse РёР· HW03 (:8123) вЂ”
+  # РЅРµ РїРѕРґРЅРёРјР°Р№С‚Рµ СЌС‚РѕС‚ СЃРµСЂРІРёСЃ РІРјРµСЃС‚Рµ СЃ HW03 (РєРѕРЅС„Р»РёРєС‚ :8123).
+  # Р—Р°РїСѓСЃРє: docker compose --profile with-local-ch up -d
+  clickhouse:
+    profiles: ["with-local-ch"]
+    image: clickhouse/clickhouse-server:24.8
+    container_name: olistguard-feast-clickhouse
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_DB: olist_dwh
+
+  mlflow:
+    # РњР°Р¶РѕСЂ РєР°Рє РІ РґРµРјРѕ Р»РµРєС†РёРё 7 (MLflow 3.x); РѕР±СЂР°Р· СЃ psycopg2/boto3
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: olistguard-mlflow:3.15.1
+    container_name: olistguard-mlflow-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      create_buckets:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      AWS_ACCESS_KEY_ID: minio_admin
+      AWS_SECRET_ACCESS_KEY: minio_password
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      MLFLOW_S3_IGNORE_TLS: "true"
+    command: >
+      mlflow server
+      --backend-store-uri postgresql://mlflow_user:mlflow_password@postgres:5432/mlflow_db
+      --artifacts-destination s3://mlflow-artifacts
+      --serve-artifacts
+      --host 0.0.0.0
+      --port 5000
+      --allowed-hosts "mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000"
+
+  runner:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile.runner
+    image: olistguard-hw07-runner:local
+    working_dir: /workspace/hw07
+    volumes:
+      - ..:/workspace
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      DVC_S3_ENDPOINT: http://minio:9000
+      PYTHONUNBUFFERED: "1"
+    command: ["python", "scripts/run_pipeline.py", "--inside-docker"]
+
+volumes:
+  postgres-data:
+  minio-data:
+  redis-data:
+
+

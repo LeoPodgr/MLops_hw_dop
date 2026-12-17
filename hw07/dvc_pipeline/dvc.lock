@@ -1,0 +1,54 @@
+schema: '2.0'
+stages:
+  preprocess:
+    cmd: python ../scripts/prepare.py
+    deps:
+    - path: ../../common/prepare_fraud_dataset.py
+      hash: md5
+      md5: 14ff8c4a2755ed52d05bd1b4c79be317
+      size: 9170
+      isexec: true
+    - path: ../../common/raw
+      hash: md5
+      md5: b47fc6e36b8884e345d23a9b6ddd5c1f.dir
+      size: 126187152
+      nfiles: 10
+    - path: ../scripts/prepare.py
+      hash: md5
+      md5: 6ac5ab92489dd50c2754cc1f671bca97
+      size: 704
+      isexec: true
+    params:
+      params.yaml:
+        split.random_seed: 42
+        split.test_cutoff_date: '2018-01-01'
+    outs:
+    - path: data/test_fraud.parquet
+      hash: md5
+      md5: 78c9ed8fda921b927583f12bf1a38831
+      size: 7002780
+    - path: data/train_fraud.parquet
+      hash: md5
+      md5: 7a27e69291f5da3db755cfa1c4517c5f
+      size: 5835570
+  customer_features:
+    cmd: python ../scripts/build_features.py
+    deps:
+    - path: ../scripts/build_features.py
+      hash: md5
+      md5: f41ae49a17c7816d5215cafccb41b351
+      size: 2586
+      isexec: true
+    - path: data/test_fraud.parquet
+      hash: md5
+      md5: 78c9ed8fda921b927583f12bf1a38831
+      size: 7002780
+    - path: data/train_fraud.parquet
+      hash: md5
+      md5: 7a27e69291f5da3db755cfa1c4517c5f
+      size: 5835570
+    outs:
+    - path: ../feature_store/data/customer_features.parquet
+      hash: md5
+      md5: e6b28f610c10f9b83b170f18c8c17a3a
+      size: 5158039

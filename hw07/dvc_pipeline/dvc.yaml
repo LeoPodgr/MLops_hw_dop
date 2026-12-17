@@ -1,0 +1,21 @@
+stages:
+  preprocess:
+    cmd: python ../scripts/prepare.py
+    deps:
+      - ../scripts/prepare.py
+      - ../../common/prepare_fraud_dataset.py
+      - ../../common/raw
+    params:
+      - split.random_seed
+      - split.test_cutoff_date
+    outs:
+      - data/train_fraud.parquet
+      - data/test_fraud.parquet
+  customer_features:
+    cmd: python ../scripts/build_features.py
+    deps:
+      - ../scripts/build_features.py
+      - data/train_fraud.parquet
+      - data/test_fraud.parquet
+    outs:
+      - ../feature_store/data/customer_features.parquet

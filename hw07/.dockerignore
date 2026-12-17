@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!Dockerfile.runner
+!pyproject.toml
+!README.md
+!uv.lock
